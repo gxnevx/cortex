@@ -777,6 +777,8 @@ def platform_posts(platform: str, days: float = 30.0) -> list[dict]:
     for p in posts:
         rs = rmap.get(int(p["id"]), [])
         p["views24"] = views_at(rs)
+        oks = [r for r in rs if r.get("status") == STATUS_OK and r.get("views") is not None]
+        p["views_ult"] = int(oks[-1]["views"]) if oks else None      # leitura mais recente, de qualquer idade
         p["ultimo_status"] = rs[-1]["status"] if rs else None
         p["problemas"] = [r for r in rs if r.get("status") in PROBLEM_STATUSES]
     return posts
@@ -849,7 +851,9 @@ def _evaluate(platform: str, cfg: Any, ps: dict) -> None:
     k = int(_cfg(cfg, S + "posts_seguidos_quase_zero", 3))
     thr = int(_cfg(cfg, S + "views_quase_zero", 10))
     last = with24[-k:]
-    if k > 0 and len(last) == k and all(p["views24"] < thr for p in last):
+    # um post mais novo que esses ja passou do minimo: a rede esta entregando, entao nao e distribuicao limitada
+    novo_bom = bool(last) and any(float(p["ts"]) > float(last[-1]["ts"]) and (p.get("views_ult") or 0) >= thr for p in posts)
+    if k > 0 and len(last) == k and all(p["views24"] < thr for p in last) and not novo_bom:
         ids = [int(p["id"]) for p in last]
         if ids != ps.get("gatilho_quase_zero"):
             ps["gatilho_quase_zero"] = ids
@@ -857,6 +861,16 @@ def _evaluate(platform: str, cfg: Any, ps: dict) -> None:
                 ps["quase_zero_em"] = _now()
                 _set_pause(ps, cfg, f"{k} posts seguidos com menos de {thr} views em 24 h no {nome} "
                                     f"(possível distribuição limitada)")
+
+    # alarme falso: a pausa por poucas views cai sozinha quando um post mais novo que os do gatilho passa do minimo
+    gat = {int(x) for x in ps.get("gatilho_quase_zero") or []}
+    ult = max((float(p["ts"]) for p in posts if int(p["id"]) in gat), default=0.0)
+    if (ult and float(ps.get("pausar_ate") or 0) > _now() and "posts seguidos com menos de" in str(ps.get("motivo_pausa"))
+            and any(float(p["ts"]) > ult and (p.get("views_ult") or 0) >= thr for p in posts)):
+        ps["pausar_ate"] = 0
+        if "retomada depois de uma pausa" in str(ps.get("motivo_atencao")):
+            ps["atencao_ate"] = ps["atencao_desde"] = 0
+        _event(ps, "normal", f"alarme falso: um post mais novo passou de {thr} views no {nome}, então a rede está entregando")
 
     # 2) post removido/indisponivel/privado/restrito ou com aviso de direitos -> ATENCAO; 2+ em 7 dias -> PAUSA
     week = _now() - 7 * 86400

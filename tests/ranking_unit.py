@@ -133,7 +133,14 @@ ranking._grava({"feitos": [{"dia": hoje9.date().isoformat(), "tema": "GTA 6", "i
 check("no maximo 1 por dia", not ranking.na_hora(cfg, hoje9.replace(hour=20)))
 check("no dia seguinte faz de novo", ranking.na_hora(cfg, hoje9 + timedelta(days=1)))
 p0, ranking.placar = ranking.placar, lambda: {"youtube": {"n": 8, "n_normal": 9, "views": 5, "normal": 100, "razao": 0.06}}
-check("rende bem menos que o normal: 1 a cada 3 dias", not ranking.na_hora(cfg, hoje9 + timedelta(days=1)) and ranking.na_hora(cfg, hoje9 + timedelta(days=3)))
+check("rende bem menos que o normal: descansa 7 dias e testa de novo", not ranking.na_hora(cfg, hoje9 + timedelta(days=1))
+      and not ranking.na_hora(cfg, hoje9 + timedelta(days=6)) and ranking.na_hora(cfg, hoje9 + timedelta(days=7)))
+ranking.placar = lambda: {"youtube": {"n": 2, "n_normal": 9, "views": 3, "normal": 100, "razao": 0.04}}
+check("so 2 rankings medidos: ainda e cedo, continua todo dia", ranking.na_hora(cfg, hoje9 + timedelta(days=1)))
+ranking.placar = lambda: {"youtube": {"n": 2, "n_normal": 9, "views": 3, "normal": 6, "razao": 0.57}, "tiktok": {"n": 1, "n_normal": 4, "views": 0, "normal": 6, "razao": 0.14}}
+check("3 rankings fracos somando as redes: descansa", not ranking.na_hora(cfg, hoje9 + timedelta(days=1)))
+ranking.placar = lambda: {"youtube": {"n": 4, "n_normal": 9, "views": 90, "normal": 100, "razao": 0.9}}
+check("rende como o normal: todo dia", ranking.na_hora(cfg, hoje9 + timedelta(days=1)))
 ranking.placar = p0
 ranking._grava({"tentativas": [hoje9.timestamp()]})
 check("tentou agora ha pouco: espera 4 h", not ranking.na_hora(cfg, hoje9.replace(hour=11)) and ranking.na_hora(cfg, hoje9.replace(hour=14)))
@@ -223,6 +230,9 @@ normal = RenderedClip(plan=outro, path=str(f), duration=40, layout="full")
 fila = autopilot.queue(cfg)
 check("ranking entra na fila com os itens", [c.plan.id for c in fila] == [plano.id] and len(fila[0].plan.itens) == 5)
 check("ranking na frente da fila", [c.plan.id for c in pipeline.publish_order([normal, rc])] == [plano.id, "normal"])
+p0, ranking.placar = ranking.placar, lambda: {"youtube": {"n": 3, "n_normal": 9, "views": 2, "normal": 50, "razao": 0.06}}
+check("ranking fraco nos numeros: perde a frente e vai pela nota", [c.plan.id for c in pipeline.publish_order([normal, rc])] == ["normal", plano.id])
+ranking.placar = p0
 check("Instagram nao tira o ranking das outras", exclusivas.candidatos("instagram", cfg, [rc, normal], guardar=0)[0].plan.id == "normal"
       and all(c.plan.id != plano.id for c in exclusivas.candidatos("instagram", cfg, [rc, normal], guardar=0)))
 db.save_post(PostResult(plano.id, "youtube", True, url="u", ts=time.time()))

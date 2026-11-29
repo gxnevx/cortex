@@ -68,11 +68,16 @@ def _grava(d: dict) -> None:
 
 
 # ------------------------------------------------------------------ quando fazer
+DESCANSO = 7     # dias sem ranking quando ele rende bem menos que o corte normal; depois sai 1 para testar de novo
+
+
 def ritmo(cfg: Any) -> int:
-    """De quantos em quantos dias: 1, ou 3 se os numeros mostrarem que o ranking rende bem menos que o corte normal."""
+    """De quantos em quantos dias, decidido pelos numeros: todo dia enquanto ha poucos dados ou ele rende como o corte
+    normal; DESCANSO dias quando ja saiu pelo menos 3 vezes e rende bem menos que o normal em todas as redes medidas."""
     p = placar()
-    r = [x["razao"] for x in p.values() if x["n"] >= 6 and x["n_normal"] >= 6]
-    return 3 if r and max(r) < 0.6 else 1
+    n = sum(x["n"] for x in p.values())
+    r = [x["razao"] for x in p.values() if x["n_normal"] >= 3]
+    return DESCANSO if n >= 3 and r and max(r) < 0.6 else 1
 
 
 def na_hora(cfg: Any, agora: datetime | None = None) -> bool:

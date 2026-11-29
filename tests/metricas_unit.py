@@ -243,6 +243,29 @@ def test_health_rules():
     h = metrics.account_health("youtube", cfg)
     assert h["nivel"] == "pausa" and h["pausar_ate"] > NOW + 71 * H, h
 
+    # alarme falso (caso real de 29/11): um post mais novo que os do gatilho ja passou de 10 views -> a pausa cai sozinha
+    add_clip("z5", "corte 5")
+    pid = add_post("z5", "youtube", NOW - 16 * H, "https://youtube.com/shorts/ZZZZZZZZZZ5")
+    metrics.record_reading(pid, views=48, ts=NOW - 0.1 * H)
+    metrics._HEALTH_CACHE.clear()
+    h = metrics.account_health("youtube", cfg)
+    assert h["nivel"] == "normal", h
+    data = json.loads(saude.read_text(encoding="utf-8"))
+    assert "alarme falso" in data["youtube"]["historico"][-1]["motivo"], data["youtube"]["historico"][-1]
+    # e com esse post bom na frente, os 3 fracos de antes nao pausam de novo
+    metrics._HEALTH_CACHE.clear()
+    assert metrics.account_health("youtube", cfg)["nivel"] == "normal"
+    fresh_env("saude_novo_bom")
+    for i, age in enumerate([40, 37, 34]):
+        add_clip(f"n{i}", f"corte {i}")
+        pid = add_post(f"n{i}", "youtube", NOW - age * H)
+        metrics.record_reading(pid, views=2, ts=NOW - (age - 24) * H)
+    add_clip("n3", "corte 3")
+    pid = add_post("n3", "youtube", NOW - 15 * H)
+    metrics.record_reading(pid, views=13, ts=NOW - 2 * H)
+    h = metrics.account_health("youtube", cfg)
+    assert h["nivel"] == "normal", h       # 3 fracos, mas o mais novo ja passou de 10: nem chega a pausar
+
     # a pausa que esta valendo nao se estica com post de antes dela; estado antigo (sem quase_zero_em) usa o historico
     fresh_env("saude_estica")
     ids = []
