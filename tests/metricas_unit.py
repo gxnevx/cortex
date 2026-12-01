@@ -266,6 +266,43 @@ def test_health_rules():
     h = metrics.account_health("youtube", cfg)
     assert h["nivel"] == "normal", h       # 3 fracos, mas o mais novo ja passou de 10: nem chega a pausar
 
+    # canal pequeno (caso real de 01/12): o normal da conta e ~4 views em 24 h, entao 3 posts com 6 nao sao "quase zero"
+    fresh_env("saude_canal_pequeno")
+    saude = paths.STATE / "saude_contas.json"
+    for i, v in enumerate([4, 3, 5, 4, 2, 4, 6, 3]):
+        add_clip(f"p{i}", f"corte {i}")
+        pid = add_post(f"p{i}", "youtube", NOW - (200 - i * 10) * H)
+        metrics.record_reading(pid, views=v, ts=NOW - (176 - i * 10) * H)
+    ids = []
+    for i, age in enumerate([80, 70, 60]):
+        add_clip(f"q{i}", f"corte q{i}")
+        ids.append(add_post(f"q{i}", "youtube", NOW - age * H))
+        metrics.record_reading(ids[-1], views=6, ts=NOW - (age - 24) * H)
+    metrics._HEALTH_CACHE.clear()
+    h = metrics.account_health("youtube", cfg)
+    assert h["nivel"] == "normal", h
+    # a pausa que a regra antiga (minimo fixo de 10) pos nesses 3 posts cai sozinha, e a atencao da retomada junto
+    paths.STATE.mkdir(parents=True, exist_ok=True)
+    saude.write_text(json.dumps({"youtube": {
+        "gatilho_quase_zero": ids, "pausar_ate": NOW + 37 * H, "atencao_ate": NOW + 157 * H, "atencao_desde": NOW + 37 * H,
+        "ultimo_nivel": "pausa", "quase_zero_em": NOW - 35 * H, "historico": [],
+        "motivo_pausa": "3 posts seguidos com menos de 10 views em 24 h no YouTube (possível distribuição limitada)",
+        "motivo_atencao": "retomada depois de uma pausa: volume reduzido"}}), encoding="utf-8")
+    metrics._HEALTH_CACHE.clear()
+    h = metrics.account_health("youtube", cfg)
+    assert h["nivel"] == "normal", h
+    data = json.loads(saude.read_text(encoding="utf-8"))
+    assert "normal da conta" in data["youtube"]["historico"][-1]["motivo"], data["youtube"]["historico"][-1]
+    assert not data["youtube"].get("atencao_ate"), data["youtube"]
+    # mas 3 posts bem abaixo do normal dela (0 e 1 view) ainda pausam
+    for i, age in enumerate([30, 29, 28]):
+        add_clip(f"r{i}", f"corte r{i}")
+        pid = add_post(f"r{i}", "youtube", NOW - age * H)
+        metrics.record_reading(pid, views=i % 2, ts=NOW - (age - 24) * H)
+    metrics._HEALTH_CACHE.clear()
+    h = metrics.account_health("youtube", cfg)
+    assert h["nivel"] == "pausa" and "abaixo do normal da conta" in str(h.get("motivo")), h
+
     # a pausa que esta valendo nao se estica com post de antes dela; estado antigo (sem quase_zero_em) usa o historico
     fresh_env("saude_estica")
     ids = []

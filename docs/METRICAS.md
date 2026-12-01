@@ -81,7 +81,8 @@ A tabela `posts` não é alterada.
 
 | Regra | Efeito |
 |---|---|
-| 3 posts seguidos com menos de 10 views em 24 h | PAUSA 72 h, depois 120 h em atenção (volume pela metade) |
+| 3 posts seguidos com menos de 10 views em 24 h, ou de metade da mediana da conta se ela for menor (com pelo menos 5 posts de base) | PAUSA 72 h, depois 120 h em atenção (volume pela metade) |
+| Pausa acima, quando um post mais novo passa de 10 views ou os posts do gatilho ficam no normal da conta | a pausa cai sozinha (alarme falso) |
 | Post removido, indisponível, privado, restrito (idade, não listado) ou com aviso de direitos | ATENÇÃO 72 h |
 | 2 ou mais posts com problema em 7 dias | PAUSA 72 h |
 | Últimos 5 posts abaixo de 20% da mediana da própria conta (com pelo menos 5 posts de base) | ATENÇÃO 72 h |

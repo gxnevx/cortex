@@ -840,6 +840,10 @@ def _quase_zero_em(ps: dict) -> float:
         default=0.0)
 
 
+def _num(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
 def _evaluate(platform: str, cfg: Any, ps: dict) -> None:
     """Aplica as regras da pesquisa (docs/ideias/algoritmo_e_riscos.md 1.5) e atualiza ps."""
     S = "metricas.saude."
@@ -850,27 +854,49 @@ def _evaluate(platform: str, cfg: Any, ps: dict) -> None:
     # 1) N posts seguidos com quase zero views em 24 h -> PAUSA 72 h
     k = int(_cfg(cfg, S + "posts_seguidos_quase_zero", 3))
     thr = int(_cfg(cfg, S + "views_quase_zero", 10))
-    last = with24[-k:]
-    # um post mais novo que esses ja passou do minimo: a rede esta entregando, entao nao e distribuicao limitada
-    novo_bom = bool(last) and any(float(p["ts"]) > float(last[-1]["ts"]) and (p.get("views_ult") or 0) >= thr for p in posts)
-    if k > 0 and len(last) == k and all(p["views24"] < thr for p in last) and not novo_bom:
+    base_min = int(_cfg(cfg, S + "queda_base_min", 5))
+
+    def quase_zero(run: list) -> tuple[bool, float, float | None, bool]:
+        """(e distribuicao limitada?, corte, mediana da conta antes deles, post mais novo ja passou do minimo?).
+        Quase zero e relativo ao normal da propria conta: metade da mediana em 24 h dos posts de antes, no maximo
+        o minimo fixo. Canal pequeno que costuma fazer 4 views nao esta limitado quando faz 6 (no YouTube um post
+        com 4 views em 24 h chegou a 3 mil depois). Com menos de base_min posts de historico vale o minimo fixo."""
+        if k <= 0 or not run or len(run) != k:
+            return False, float(thr), None, False
+        t0, t1 = min(float(p["ts"]) for p in run), max(float(p["ts"]) for p in run)
+        antes = [p["views24"] for p in with24 if float(p["ts"]) < t0]
+        med = statistics.median(antes) if len(antes) >= base_min else None
+        corte = float(thr) if med is None else min(float(thr), max(1.0, med / 2))
+        # um post mais novo que esses ja passou do minimo: a rede esta entregando, entao nao e distribuicao limitada
+        novo_bom = any(float(p["ts"]) > t1 and (p.get("views_ult") or 0) >= thr for p in posts)
+        return all(p["views24"] < corte for p in run) and not novo_bom, corte, med, novo_bom
+
+    last = with24[-k:] if k > 0 else []
+    zero, corte, _med, _ = quase_zero(last)
+    if zero:
         ids = [int(p["id"]) for p in last]
         if ids != ps.get("gatilho_quase_zero"):
             ps["gatilho_quase_zero"] = ids
             if float(last[-1]["ts"]) > _quase_zero_em(ps):  # post de antes da pausa que so agora completou 24 h e o mesmo problema, nao um novo
                 ps["quase_zero_em"] = _now()
-                _set_pause(ps, cfg, f"{k} posts seguidos com menos de {thr} views em 24 h no {nome} "
-                                    f"(possível distribuição limitada)")
+                extra = "" if corte >= thr else ", bem abaixo do normal da conta"
+                _set_pause(ps, cfg, f"{k} posts seguidos com menos de {_num(corte)} views em 24 h no {nome} "
+                                    f"(possível distribuição limitada{extra})")
 
-    # alarme falso: a pausa por poucas views cai sozinha quando um post mais novo que os do gatilho passa do minimo
-    gat = {int(x) for x in ps.get("gatilho_quase_zero") or []}
-    ult = max((float(p["ts"]) for p in posts if int(p["id"]) in gat), default=0.0)
-    if (ult and float(ps.get("pausar_ate") or 0) > _now() and "posts seguidos com menos de" in str(ps.get("motivo_pausa"))
-            and any(float(p["ts"]) > ult and (p.get("views_ult") or 0) >= thr for p in posts)):
-        ps["pausar_ate"] = 0
-        if "retomada depois de uma pausa" in str(ps.get("motivo_atencao")):
-            ps["atencao_ate"] = ps["atencao_desde"] = 0
-        _event(ps, "normal", f"alarme falso: um post mais novo passou de {thr} views no {nome}, então a rede está entregando")
+    # alarme falso: a pausa por poucas views cai sozinha quando deixa de valer, porque um post mais novo que os do
+    # gatilho passou do minimo ou porque esses posts estao no normal da conta (historico maior ou regra revista)
+    gat = [int(x) for x in ps.get("gatilho_quase_zero") or []]
+    run = [p for p in with24 if int(p["id"]) in gat]
+    if (run and len(run) == len(gat) and float(ps.get("pausar_ate") or 0) > _now()
+            and "posts seguidos com menos de" in str(ps.get("motivo_pausa"))):
+        zero, _corte, med, novo_bom = quase_zero(run)
+        if not zero:
+            ps["pausar_ate"] = 0
+            if "retomada depois de uma pausa" in str(ps.get("motivo_atencao")):
+                ps["atencao_ate"] = ps["atencao_desde"] = 0
+            _event(ps, "normal", f"alarme falso: um post mais novo passou de {thr} views no {nome}, então a rede está entregando"
+                   if novo_bom else f"alarme falso: esses posts estão no normal da conta no {nome} (mediana de "
+                   f"{_num(med or 0)} views em 24 h), então não é distribuição limitada")
 
     # 2) post removido/indisponivel/privado/restrito ou com aviso de direitos -> ATENCAO; 2+ em 7 dias -> PAUSA
     week = _now() - 7 * 86400
