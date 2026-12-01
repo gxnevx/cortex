@@ -1430,7 +1430,7 @@ def publish_clips(cfg: Config, clips: list[RenderedClip], dry_run: bool, rep: Re
             rep.warn(actions[-1])
     if not platforms:
         return [], actions
-    clips = publish_order(clips)
+    clips = publish_order(clips, cfg)
     rep.info(f"Publicando {len(clips)} corte(s) em: {', '.join(platforms)}" + (" [MODO TESTE]" if dry_run else ""))
     results = publish.publish_batch(clips, cfg, platforms=platforms, dry_run=dry_run, on_event=rep.info)
     all_targets = exclusivas.conjunto(cfg)
@@ -1491,10 +1491,15 @@ def publish_clips(cfg: Config, clips: list[RenderedClip], dry_run: bool, rep: Re
     return results, actions
 
 
-def publish_order(clips: list[RenderedClip]) -> list[RenderedClip]:
-    """Ranking na frente (so enquanto os numeros nao mostram que ele rende bem menos), depois os melhores; series sempre em
-    ordem (Parte 1 antes da Parte 2)."""
-    from . import ranking
+def publish_order(clips: list[RenderedClip], cfg: Config | None = None) -> list[RenderedClip]:
+    """Campanha do dono na frente, depois o ranking (so enquanto os numeros nao mostram que ele rende bem menos), depois
+    os melhores; series sempre em ordem (Parte 1 antes da Parte 2)."""
+    from . import campanha, ranking
+
+    try:
+        camp = {c.plan.id for c in clips if campanha.do_clip(c, cfg)}
+    except Exception:  # noqa: BLE001
+        camp = set()
 
     try:
         frente = ranking.ritmo(None) == 1
@@ -1509,7 +1514,8 @@ def publish_order(clips: list[RenderedClip]) -> list[RenderedClip]:
     for c in clips:
         k = group_key(c)
         best[k] = max(best.get(k, 0.0), c.plan.score or 0.0)
-    return sorted(clips, key=lambda c: (not (frente and c.plan.tipo == "ranking"), -best[group_key(c)], group_key(c), c.plan.part or 0))
+    return sorted(clips, key=lambda c: (c.plan.id not in camp, not (frente and c.plan.tipo == "ranking"), -best[group_key(c)],
+                                        group_key(c), c.plan.part or 0))
 
 
 def _publish(cfg: Config, clips: list[RenderedClip], opts: RunOptions, rep: Reporter, summary: dict) -> None:

@@ -93,7 +93,20 @@ def health(platform: str, cfg: Config) -> dict:
 
 
 def effective_limit(platform: str, cfg: Config) -> int:
-    """Limite do dia = aquecimento/teto x fator de saude (1 normal, 0,5 atencao, 0 pausa)."""
+    """Limite do dia: o normal, ou o da campanha do dono quando tem corte dela esperando esta rede (nunca na pausa)."""
+    n = normal_limit(platform, cfg)
+    if n <= 0:
+        return n
+    try:
+        from . import campanha
+
+        return max(n, campanha.limite(platform, cfg))
+    except Exception:  # noqa: BLE001
+        return n
+
+
+def normal_limit(platform: str, cfg: Config) -> int:
+    """Limite do dia sem campanha = aquecimento/teto x fator de saude (1 normal, 0,5 atencao, 0 pausa)."""
     lim = daily_limit(platform, cfg)
     try:
         from . import metrics
@@ -107,8 +120,15 @@ def effective_limit(platform: str, cfg: Config) -> int:
 
 
 def min_interval_s(platform: str, cfg: Config) -> float:
-    mins = (cfg.get("publicacao.intervalo_minimo_min", {}) or {}).get(platform, 120)
-    return float(mins) * 60
+    mins = float((cfg.get("publicacao.intervalo_minimo_min", {}) or {}).get(platform, 120))
+    try:
+        from . import campanha
+
+        c = campanha.intervalo_min(platform, cfg)
+        mins = min(mins, c) if c else mins
+    except Exception:  # noqa: BLE001
+        pass
+    return mins * 60
 
 
 def last_post_ts(platform: str) -> float | None:

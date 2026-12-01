@@ -146,7 +146,9 @@ busca:
     rumble: []
   # Indicacoes do dono: entram sempre na busca e a IA sabe que momentos procurar.
   # prioridade: true = sai na frente; false = concorre igual aos outros e os numeros decidem
-  indicados: []                   # ex.: - {canal: "@handle", nome: "NOME", gosto: "que momentos cortar", prioridade: true}
+  # campanha por alguns dias: so_com (palavras no titulo), ate (ultimo dia), volume e intervalo_min por rede
+  # (passa do teto; acaba sozinha no prazo ou no primeiro aviso de direitos; ver fabrica/campanha.py)
+  indicados: []                   # ex.: - {canal: "@handle", nome: "NOME", gosto: "que momentos cortar", prioridade: true}; opcionais: so_com, ate, volume, intervalo_min (ver fabrica/campanha.py)
   # Nunca cortar (proibem cortes ou dao strike): so servem como sinal de assunto
   canais_bloqueados: ["alanzoka", "@tvsenado", "TV Senado", "@podpeopleanabeatriz", "PodPeople",
                       "@CazeTV", "CazeTV", "@afazenda", "A Fazenda"]

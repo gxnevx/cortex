@@ -519,6 +519,11 @@ def _blocked(c: Candidate, cfg, monitored: bool) -> str | None:
     hb = filtros.hard_block(c.title, c.channel, c.channel_url)
     if hb:
         return hb
+    from . import indicados
+
+    fora = indicados.fora_do_pedido(c, cfg)
+    if fora:
+        return fora
     cats = filtros.categories(cfg)
     if monitored:
         return filtros.skip_reason(c.title, "", None, c.description, active=cats)

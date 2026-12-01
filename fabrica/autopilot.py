@@ -247,10 +247,11 @@ def queue(cfg: Config) -> list:
     """Cortes prontos esperando publicacao (respeitando o modo do piloto)."""
     from pathlib import Path
 
+    from . import campanha
     from .pipeline import publish_order
 
-    clips = [c for c in db.clips_by_status("aprovado") if Path(c.path).exists()]
-    return publish_order(clips)
+    clips = [c for c in db.clips_by_status("aprovado") if Path(c.path).exists() and not campanha.bloqueado(c, cfg)]
+    return publish_order(clips, cfg)
 
 
 def expire_old(cfg: Config) -> int:
@@ -479,6 +480,38 @@ class Autopilot:
                     self.state.last_cycle = f"{datetime.now():%H:%M} | ranking | {res.get('tema') or res.get('motivo', '')}"
                     self.state.set_prod(f"ranking pronto: {res['titulo'][:60]}" if res.get("ok") else f"sem ranking agora: {res.get('motivo', '')[:80]}")
                     continue
+                # campanha do dono: com poucos cortes dela na fila, corta os videos novos do canal dela (mesmo com a fila cheia)
+                camp = None
+                try:
+                    from . import campanha
+                    from . import uso_ia as _uso
+
+                    if ((_uso.pode_claude(cfg, "clips") or not cfg.get("cerebro.produzir_so_com_claude", True))
+                            and storage.free_gb() >= float(cfg.get("armazenamento.espaco_minimo_livre_gb", 2))):
+                        camp = campanha.precisa_rodar(cfg, getattr(self, "_camp_ts", 0.0))
+                except Exception as e:
+                    _log.warning("campanha: %s", e)
+                if camp and not self._wait_user(cfg, q):
+                    self._camp_ts = time.time()
+                    urls = campanha.links(cfg, camp)
+                    nome = camp.get("nome") or camp.get("canal")
+                    if urls:
+                        _log.info("campanha %s: cortando %s", nome, ", ".join(urls))
+                        self.state.set_prod(f"campanha {nome}: {len(urls)} video(s)")
+                        run(cfg, RunOptions(trigger="autopiloto", publish_mode="fila", interactive=False, notify=False,
+                                            urls=urls, n_videos=len(urls), max_clips=8), AutopilotReporter(self.state))
+                        last_run = time.time()
+                        try:
+                            from . import curadoria
+
+                            if cfg.get("autopiloto.publicacao", "auto") == "auto":
+                                curadoria.curate(cfg)
+                        except Exception as e:
+                            _log.warning("curadoria: %s", e)
+                        free_memory()
+                        self.state.last_cycle = f"{datetime.now():%H:%M} | campanha {nome} | {len(urls)} video(s)"
+                        continue
+                    _log.info("campanha %s: nenhum video novo do canal agora", nome)
                 max_q = int(cfg.get("autopiloto.fila_maxima", 12))
                 target = target_queue(cfg)          # proporcional ao que da para postar (x estoque)
                 every = float(cfg.get("autopiloto.intervalo_producao_min", 90)) * 60
@@ -667,11 +700,17 @@ class Autopilot:
                          and any(not db.already_posted(c.plan.id, p) and db.failed_attempts(c.plan.id, p) < MAX_TENTATIVAS
                                  for p in platforms)]
                     # estavel: quem falhou vai para o fim; via rapida com nota boa passa na frente (menos no meio de uma serie)
-                    q.sort(key=lambda c: (sum(db.failed_attempts(c.plan.id, p) for p in platforms),
+                    from . import campanha
+
+                    q.sort(key=lambda c: (sum(db.failed_attempts(c.plan.id, p) for p in platforms), not campanha.do_clip(c, cfg),
                                           0 if c.plan.id in self._hot and (c.plan.score or 0) >= 72 and not c.plan.part else 1))
                 else:
                     platforms = excl[:1]
                     q = exclusivas.candidatos(platforms[0], cfg, [c for c in queue(cfg) if c.plan.id not in self.state.tested_ids])
+                from . import campanha
+
+                if any(db.posts_today(p) >= policy.normal_limit(p, cfg) for p in platforms):
+                    q = [c for c in q if campanha.do_clip(c, cfg)]      # post a mais do dia: so da campanha do dono
                 if not q:
                     if excl and platforms == excl[:1]:      # sem sobra: a rede exclusiva espera, as outras seguem no horario delas
                         self.state.set_pub(f"{platforms[0]}: sem corte sobrando agora")

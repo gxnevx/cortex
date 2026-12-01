@@ -349,6 +349,11 @@ def find_candidates(cfg, trends: list[Trend] | None = None, keywords: list[str] 
         hb = filtros.hard_block(c.title, c.channel, c.channel_url)
         if hb:
             return hb
+        from .. import indicados
+
+        fora = indicados.fora_do_pedido(c, cfg)
+        if fora:
+            return fora
         cats = skip_cats
         if r.monitored:   # canal escolhido pelo usuario: so vale o filtro por titulo/categoria
             reason = filtros.skip_reason(c.title, "", None, c.description, ex_.get("categories"), ex_.get("tags"),

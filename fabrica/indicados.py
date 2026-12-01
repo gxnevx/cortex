@@ -7,17 +7,66 @@ antes no YouTube e no TikTok. Com prioridade: false ele so concorre igual aos ou
 busca:
   indicados:
     - {canal: "@handle", nome: "NOME DO CANAL", gosto: "que momentos cortar", prioridade: true}
+
+Opcionais: so_com: [palavras] (so os videos com uma delas no titulo; os outros do canal ficam de fora da busca),
+ate: "AAAA-MM-DD" (ultimo dia; depois a indicacao sai sozinha) e volume/intervalo_min (campanha: ver campanha.py).
 """
 from __future__ import annotations
 
+import re
+from datetime import date
 from typing import Any
 
 BONUS = 10      # pontos na escolha dos videos (nao salva video fraco: a revisao continua igual)
 
 
-def lista(cfg: Any) -> list[dict]:
+def bruta(cfg: Any) -> list[dict]:
+    """Indicacoes no prazo (ate = ultimo dia, inclusive), mesmo as de campanha que ja parou."""
     v = cfg.get("busca.indicados", []) if cfg is not None else []
-    return [x for x in v or [] if isinstance(x, dict) and (x.get("canal") or x.get("nome"))]
+    hoje = date.today().isoformat()
+    return [x for x in v or [] if isinstance(x, dict) and (x.get("canal") or x.get("nome"))
+            and (not x.get("ate") or str(x["ate"])[:10] >= hoje)]
+
+
+def lista(cfg: Any) -> list[dict]:
+    """Indicacoes valendo agora: no prazo e sem campanha parada por aviso de direitos."""
+    out = bruta(cfg)
+    if any(x.get("volume") for x in out):
+        from . import campanha
+
+        out = [x for x in out if not campanha.parada(x)]
+    return out
+
+
+def _palavras(x: dict) -> list[str]:
+    from .discovery.text import norm
+
+    v = x.get("so_com") or []
+    return [w for w in (norm(str(p)) for p in ([v] if isinstance(v, str) else v)) if w]
+
+
+def tem_palavras(titulo: str | None, x: dict) -> bool:
+    """O titulo tem alguma das palavras de so_com (sem so_com: sempre)."""
+    ws = _palavras(x)
+    if not ws:
+        return True
+    from .discovery.text import norm
+
+    t = norm(titulo or "")
+    return any(re.search(rf"\b{re.escape(w)}\b", t) for w in ws)
+
+
+def casa(x: dict, video: Any, titulo: bool = True) -> bool:
+    """O video e do canal desta indicacao (e, com titulo=True, tem as palavras de so_com)."""
+    from .discovery.text import norm
+
+    ch = norm(getattr(video, "channel", "") or "").replace(" ", "")
+    url = (getattr(video, "channel_url", "") or "").lower().rstrip("/")
+    nome = norm(str(x.get("nome") or "")).replace(" ", "")
+    canal = str(x.get("canal") or "").lower()
+    if not ((nome and nome == ch) or (canal and url.endswith("/" + canal))):
+        return False
+    return not titulo or tem_palavras(getattr(video, "title", None), x)
 
 
 def prioriza(x: dict | None) -> bool:
@@ -32,36 +81,40 @@ def canais(cfg: Any) -> list[str]:
 
 def do_video(video: Any, cfg: Any) -> dict | None:
     """A indicacao que vale para este video, ou None."""
-    from .discovery.text import norm
+    return next((x for x in lista(cfg) if casa(x, video)), None)
 
-    ch = norm(getattr(video, "channel", "") or "").replace(" ", "")
-    url = (getattr(video, "channel_url", "") or "").lower().rstrip("/")
+
+def fora_do_pedido(video: Any, cfg: Any) -> str | None:
+    """Video de canal indicado so_com certas palavras, sem nenhuma delas no titulo: fica de fora da busca."""
     for x in lista(cfg):
-        nome = norm(str(x.get("nome") or "")).replace(" ", "")
-        canal = str(x.get("canal") or "").lower()
-        if (nome and nome == ch) or (canal and url.endswith("/" + canal)):
-            return x
+        if _palavras(x) and casa(x, video, titulo=False) and not tem_palavras(getattr(video, "title", None), x):
+            return "indicado: fora do pedido (" + ", ".join(_palavras(x)) + ")"
     return None
+
+
+def video_do_clip(clip: Any) -> Any | None:
+    """Canal, url do canal e titulo do video de onde o corte saiu (do banco), ou None."""
+    import json
+    from types import SimpleNamespace
+
+    from . import db
+
+    r = db.conn().execute("SELECT channel, data, title FROM videos WHERE id=?", (clip.plan.source_id,)).fetchone()
+    if r is None:
+        return None
+    try:
+        url = (json.loads(r["data"] or "{}") or {}).get("channel_url")
+    except ValueError:
+        url = None
+    return SimpleNamespace(channel=r["channel"], channel_url=url, title=r["title"])
 
 
 def do_clip(clip: Any, cfg: Any) -> dict | None:
     """A indicacao que vale para o video de onde este corte saiu, ou None."""
     if not lista(cfg):
         return None
-    from types import SimpleNamespace
-
-    from . import db
-
-    r = db.conn().execute("SELECT channel, data FROM videos WHERE id=?", (clip.plan.source_id,)).fetchone()
-    if r is None:
-        return None
-    import json
-
-    try:
-        url = (json.loads(r["data"] or "{}") or {}).get("channel_url")
-    except ValueError:
-        url = None
-    return do_video(SimpleNamespace(channel=r["channel"], channel_url=url), cfg)
+    v = video_do_clip(clip)
+    return do_video(v, cfg) if v is not None else None
 
 
 def para_revisao(clip: Any, cfg: Any) -> str:

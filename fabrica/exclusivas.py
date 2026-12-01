@@ -147,8 +147,13 @@ def candidatos(rede: str, cfg: Any, fila: list, ja: dict[str, set[str]] | None =
     real = ja is None
     ja = {c.plan.id: postados(c.plan.id) for c in fila} if ja is None else ja
     rec = _fontes_recentes(rede) if fontes is None else fontes
-    rep = [c for c in [*fila, *(guardados(cfg) if real else [])] if pode_repetir(c, rede, cfg, None if real else ja.get(c.plan.id) or set())]
-    rep.sort(key=lambda c: (nota(c, rec) + min(8.0, 2 * math.log10(1 + _views(c.plan.id))), c.plan.id), reverse=True)
+    from . import campanha
+
+    rep = [c for c in [*fila, *(guardados(cfg) if real else [])] if pode_repetir(c, rede, cfg, None if real else ja.get(c.plan.id) or set())
+           and not campanha.bloqueado(c, cfg)]
+    # campanha do dono primeiro, depois a nota
+    rep.sort(key=lambda c: (bool(campanha.do_clip(c, cfg)), nota(c, rec) + min(8.0, 2 * math.log10(1 + _views(c.plan.id))), c.plan.id),
+             reverse=True)
     livres = [c for c in fila if not ja.get(c.plan.id)]
     guardar = reserva(rede, cfg, restam, feitos, bool(rep)) if guardar is None else guardar
     if len(livres) <= guardar:
