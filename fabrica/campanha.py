@@ -10,6 +10,8 @@ atencao, que corta o volume pela metade) e o intervalo minimo cai para `interval
 podem ser da campanha, e ela sai na frente da fila. A pausa de saude continua valendo.
 
 Corte da campanha = veio do canal dela e o titulo do corte tem uma palavra de so_com.
+Do canal pedido com so_com, corte sem nenhuma das palavras no titulo fica fora da fila (fora do pedido), mesmo
+depois do prazo: o video pode ter o Neymar no titulo e a IA cortar so o Neto falando de outro assunto.
 Acaba sozinha: depois do dia `ate`, ou no primeiro corte daquele canal removido ou bloqueado por direitos autorais em
 qualquer rede. Ai os cortes dela saem da fila e o canal sai da busca.
 """
@@ -77,13 +79,25 @@ def do_clip(clip: Any, cfg: Any) -> dict | None:
     return x if indicados.tem_palavras(clip.plan.title, x) else None
 
 
+def _com_palavras(cfg: Any) -> list[dict]:
+    """Indicacoes com so_com, no prazo ou nao (o pedido do dono continua valendo para o que sobrou na fila)."""
+    v = cfg.get("busca.indicados", []) if cfg is not None else []
+    return [x for x in v or [] if isinstance(x, dict) and indicados._palavras(x)]
+
+
 def bloqueado(clip: Any, cfg: Any) -> bool:
-    """Corte de uma campanha que parou por direitos autorais: sai da fila."""
+    """Sai da fila: corte de campanha que parou por direitos autorais, ou corte de canal pedido so com certas
+    palavras (so_com) que nao tem nenhuma delas no titulo (fora do pedido)."""
     paradas = [x for x in indicados.bruta(cfg) if x.get("volume") and parada(x)]
-    if not paradas:
+    pedidas = _com_palavras(cfg)
+    if not paradas and not pedidas:
         return False
     v = indicados.video_do_clip(clip)
-    return v is not None and any(indicados.casa(x, v, titulo=False) for x in paradas)
+    if v is None:
+        return False
+    if any(indicados.casa(x, v, titulo=False) for x in paradas):
+        return True
+    return any(indicados.casa(x, v, titulo=False) and not indicados.tem_palavras(clip.plan.title, x) for x in pedidas)
 
 
 def _vol(x: dict, platform: str, campo: str = "volume") -> float:

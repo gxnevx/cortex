@@ -98,6 +98,16 @@ check("ja postado no YouTube: YouTube volta ao normal, TikTok segue na campanha"
 campanha.limpar()
 check("depois do prazo: tudo normal", policy.effective_limit("tiktok", cfg(ONTEM)) == 4 and campanha.do_clip(c1, cfg(ONTEM)) is None)
 
+# corte do canal sem a palavra no titulo (o Neto falando do Memphis num video do Neymar): fora do pedido
+check("corte do canal sem Neymar no titulo sai da fila", campanha.bloqueado(c2, C) and not campanha.bloqueado(c1, C)
+      and not campanha.bloqueado(c3, C))
+from fabrica import autopilot  # noqa: E402
+
+check("e nao entra no automatico", "velloso" not in [c.plan.id for c in autopilot.queue(C)])
+check("continua fora depois do prazo", campanha.bloqueado(c2, cfg(ONTEM)) and not campanha.bloqueado(c1, cfg(ONTEM)))
+sem_pal = Config({"busca": {"indicados": [{"canal": "@OsDonosDaBola", "nome": "Os Donos da Bola", "gosto": "tudo"}]}})
+check("canal indicado sem so_com: tudo dele vale", not campanha.bloqueado(c2, sem_pal))
+
 # saude: a atencao (metade) nao segura a campanha; a pausa segura
 orig = metrics.volume_factor
 metrics.volume_factor = lambda p, c: 0.5
@@ -148,7 +158,6 @@ campanha.limpar()
 check("aviso de direitos num corte do canal: campanha parada", campanha.parada(entrada()))
 check("o canal sai da busca e da prioridade", "@OsDonosDaBola" not in indicados.canais(C) and campanha.do_clip(c1, C) is None)
 check("os cortes do canal saem da fila", campanha.bloqueado(c1, C) and campanha.bloqueado(c2, C) and not campanha.bloqueado(c3, C))
-from fabrica import autopilot  # noqa: E402
 
 check("fila do automatico sem eles", [c.plan.id for c in autopilot.queue(C)] == ["gato"])
 check("limite volta ao normal", policy.effective_limit("tiktok", C) == 4)
