@@ -254,6 +254,27 @@ def queue(cfg: Config) -> list:
     return publish_order(clips, cfg)
 
 
+def pendentes(cfg: Config, qlist: list | None = None) -> list:
+    """Cortes da fila que ainda vao sair numa rede liberada: os que nao sairam em lugar nenhum e os que faltam no
+    YouTube/TikTok fora de pausa. E o que conta para o produtor.
+
+    Corte que ja saiu e so espera rede em pausa (ou a exclusiva, que repete) nao segura a producao: em 03/12 a fila
+    'cheia' com 13 cortes esperando o TikTok pausado deixou o YouTube um dia inteiro sem nada para postar."""
+    from . import exclusivas, policy
+    from .pipeline import MAX_TENTATIVAS
+    from .publish import guard
+
+    qlist = queue(cfg) if qlist is None else qlist
+    ativas = [p for p in exclusivas.conjunto(cfg) if not guard.paused_until(p) and policy.effective_limit(p, cfg) > 0]
+    out = []
+    for c in qlist:
+        ja = exclusivas.postados(c.plan.id)
+        if not ja or (not exclusivas.e_de_exclusiva(c.plan.id, cfg, ja)
+                      and any(p not in ja and db.failed_attempts(c.plan.id, p) < MAX_TENTATIVAS for p in ativas)):
+            out.append(c)
+    return out
+
+
 def expire_old(cfg: Config) -> int:
     """Assunto velho nao viraliza: cortes nao publicados depois de X horas saem da fila."""
     hours = float(cfg.get("autopiloto.validade_horas", 36))
@@ -382,7 +403,7 @@ class Autopilot:
         day = datetime.now().strftime("%Y%m%d")
         if self._fast_day[0] != day:
             self._fast_day = [day, 0, 0]
-        return (len(queue(cfg)) < target_queue(cfg) and self._fast_day[1] < int(cfg.get("busca.via_rapida.max_por_dia", 4))
+        return (len(pendentes(cfg)) < target_queue(cfg) and self._fast_day[1] < int(cfg.get("busca.via_rapida.max_por_dia", 4))
                 and self._fast_day[2] < int(cfg.get("busca.via_rapida.max_consultas_dia", 6))
                 and (uso_ia.pode_claude(cfg, "clips") or not cfg.get("cerebro.produzir_so_com_claude", True)))
 
@@ -468,7 +489,7 @@ class Autopilot:
                         free_memory()
                         continue
                 qlist = queue(cfg)
-                q = len(qlist)
+                q = len(pendentes(cfg, qlist))     # so o que ainda vai sair numa rede liberada
                 from . import ranking
 
                 # o ranking do dia (no maximo 1), com o PC ocioso
@@ -529,7 +550,8 @@ class Autopilot:
                 if need and cfg.get("cerebro.produzir_so_com_claude", True) and not uso_ia.pode_claude(cfg, "clips"):
                     need = False
                     sem_cota = True
-                if due and need and q < max_q and not self._wait_user(cfg, q):
+                total_ok = len(qlist) < 3 * max_q   # trava de disco: rede pausada por muito tempo nao acumula sem fim
+                if due and need and q < max_q and total_ok and not self._wait_user(cfg, q):
                     if storage.free_gb() < float(cfg.get("armazenamento.espaco_minimo_livre_gb", 2)):
                         self.state.set_prod("disco quase cheio: limpando e arquivando no OneDrive...")
                         storage.cleanup(cfg)
@@ -565,7 +587,7 @@ class Autopilot:
                     self.state.last_cycle = f"{datetime.now():%H:%M} | {n} cortes | {st}"
                     for a in summary.get("actions", []):
                         self.state.alert(a)
-                    if st == "erro" or n == 0 or len(queue(cfg)) <= q:
+                    if st == "erro" or n == 0 or len(pendentes(cfg)) <= q:
                         self.state.errors += 1 if st == "erro" else 0
                         backoff = min(backoff + 1, 4)
                         wait = 600 * (2 ** (backoff - 1))  # 10, 20, 40, 80 min
@@ -581,7 +603,7 @@ class Autopilot:
                         msg = "esperando a proxima rodada"
                     elif sem_cota:
                         msg = "cota do Claude desta parte do dia acabou: produzo quando liberar"
-                    elif q >= max_q or not need:
+                    elif q >= max_q or not need or not total_ok:
                         msg = f"fila cheia ({q}/{target} cortes) - esperando o publicador"
                     elif self.state.user_busy:
                         msg = "voce esta usando o PC: produzo quando ficar ocioso"
