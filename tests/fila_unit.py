@@ -68,8 +68,12 @@ orig = metrics.volume_factor
 
 metrics.volume_factor = lambda p, c: 1.0
 pend = ids(autopilot.pendentes(C))
-check("TikTok liberado: conta o novo e os que faltam no TikTok", "novo" in pend and "so_yt" in pend and "velho0" in pend)
+check("TikTok liberado mas lento: vale a rede com menos corte esperando (o YouTube)", pend == {"novo"})
 check("o que so a exclusiva pegaria nao conta", "yt_tt" not in pend and "so_ig" not in pend)
+
+metrics.volume_factor = lambda p, c: 0.0 if p == "youtube" else 1.0
+pend = ids(autopilot.pendentes(C))
+check("so o TikTok liberado: conta o que falta nele", "novo" in pend and "so_yt" in pend and "velho0" in pend and len(pend) == 14)
 
 metrics.volume_factor = lambda p, c: 0.0 if p == "tiktok" else 1.0
 pend = ids(autopilot.pendentes(C))

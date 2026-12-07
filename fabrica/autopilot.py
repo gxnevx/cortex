@@ -255,24 +255,29 @@ def queue(cfg: Config) -> list:
 
 
 def pendentes(cfg: Config, qlist: list | None = None) -> list:
-    """Cortes da fila que ainda vao sair numa rede liberada: os que nao sairam em lugar nenhum e os que faltam no
-    YouTube/TikTok fora de pausa. E o que conta para o produtor.
+    """O que conta para o produtor: os cortes que esperam a rede liberada (YouTube/TikTok fora de pausa) com MENOS
+    corte esperando. Sem rede do conjunto liberada: so os que nao sairam em lugar nenhum.
 
-    Corte que ja saiu e so espera rede em pausa (ou a exclusiva, que repete) nao segura a producao: em 03/12 a fila
-    'cheia' com 13 cortes esperando o TikTok pausado deixou o YouTube um dia inteiro sem nada para postar."""
+    Uma rede lenta ou em pausa nao segura a producao das outras: em 03/12 a fila 'cheia' com 13 cortes esperando o
+    TikTok pausado deixou o YouTube um dia inteiro sem nada para postar; o mesmo acontece com o TikTok de volta da
+    pausa postando 1 por dia. Corte que ja saiu e so falta na exclusiva (que repete) nao conta."""
     from . import exclusivas, policy
     from .pipeline import MAX_TENTATIVAS
     from .publish import guard
 
     qlist = queue(cfg) if qlist is None else qlist
     ativas = [p for p in exclusivas.conjunto(cfg) if not guard.paused_until(p) and policy.effective_limit(p, cfg) > 0]
-    out = []
+    if not ativas:
+        return [c for c in qlist if not exclusivas.postados(c.plan.id)]
+    por_rede: dict[str, list] = {p: [] for p in ativas}
     for c in qlist:
         ja = exclusivas.postados(c.plan.id)
-        if not ja or (not exclusivas.e_de_exclusiva(c.plan.id, cfg, ja)
-                      and any(p not in ja and db.failed_attempts(c.plan.id, p) < MAX_TENTATIVAS for p in ativas)):
-            out.append(c)
-    return out
+        if ja and exclusivas.e_de_exclusiva(c.plan.id, cfg, ja):
+            continue
+        for p in ativas:
+            if p not in ja and db.failed_attempts(c.plan.id, p) < MAX_TENTATIVAS:
+                por_rede[p].append(c)
+    return min(por_rede.values(), key=len)
 
 
 def expire_old(cfg: Config) -> int:
@@ -550,8 +555,7 @@ class Autopilot:
                 if need and cfg.get("cerebro.produzir_so_com_claude", True) and not uso_ia.pode_claude(cfg, "clips"):
                     need = False
                     sem_cota = True
-                total_ok = len(qlist) < 3 * max_q   # trava de disco: rede pausada por muito tempo nao acumula sem fim
-                if due and need and q < max_q and total_ok and not self._wait_user(cfg, q):
+                if due and need and q < max_q and not self._wait_user(cfg, q):
                     if storage.free_gb() < float(cfg.get("armazenamento.espaco_minimo_livre_gb", 2)):
                         self.state.set_prod("disco quase cheio: limpando e arquivando no OneDrive...")
                         storage.cleanup(cfg)
@@ -603,7 +607,7 @@ class Autopilot:
                         msg = "esperando a proxima rodada"
                     elif sem_cota:
                         msg = "cota do Claude desta parte do dia acabou: produzo quando liberar"
-                    elif q >= max_q or not need or not total_ok:
+                    elif q >= max_q or not need:
                         msg = f"fila cheia ({q}/{target} cortes) - esperando o publicador"
                     elif self.state.user_busy:
                         msg = "voce esta usando o PC: produzo quando ficar ocioso"
