@@ -85,5 +85,36 @@ metrics.volume_factor = lambda p, c: 0.0
 check("tudo em pausa: so o que nao saiu em lugar nenhum", ids(autopilot.pendentes(C)) == {"novo"})
 metrics.volume_factor = orig
 
+
+# ---------------------------------------------------------------- mesmo trecho cortado duas vezes (Podpah, 08/12)
+from fabrica.pipeline import repetidos  # noqa: E402
+
+
+def plano(cid, a, b, serie=None, parte=None):
+    p = ClipPlan(id=cid, source_id="youtube:podpah", start=a, end=b, title=f"plano {cid}", category="humor",
+                 layout="full", hashtags=["#teste"], score=70)
+    p.series, p.part = serie, parte
+    return p
+
+
+antigo = plano("extintor1", 921, 961)
+db.save_plan(antigo, "r1")
+db.set_clip_status("extintor1", "aprovado")
+check("mesmo trecho em outra rodada: fora", "extintor2" in repetidos([plano("extintor2", 921, 961)], "r2"))
+check("trecho que so encosta: fica", repetidos([plano("x3", 950, 1000)], "r2") == {})
+check("outro trecho do video: fica", repetidos([plano("x4", 1000, 1040)], "r2") == {})
+check("mesma rodada nao conta (la tem regra propria)", repetidos([plano("x5", 921, 961)], "r1") == {})
+check("serie com uma parte repetida sai inteira",
+      set(repetidos([plano("s1", 925, 960, "s", 1), plano("s2", 961, 1000, "s", 2)], "r2")) == {"s1", "s2"})
+db.set_clip_status("extintor1", "rejeitado")
+check("corte antigo descartado nao segura o novo", repetidos([plano("x6", 921, 961)], "r2") == {})
+
+db.upsert_video(Candidate(id="youtube:podpah", platform="youtube", url="https://youtu.be/podpah", title="Podpah",
+                          channel="Podpah", channel_url="https://www.youtube.com/@podpah"), status="processado")
+db.upsert_video(Candidate(id="youtube:novo", platform="youtube", url="https://youtu.be/novo", title="Novo",
+                          channel="Canal", channel_url="https://www.youtube.com/@canal"), status="encontrado")
+check("via rapida: video ja cortado e pulado, video novo nao",
+      autopilot.ja_cortado("youtube:podpah") and not autopilot.ja_cortado("youtube:novo"))
+
 print("TUDO OK" if not FALHAS else f"FALHAS: {FALHAS}")
 sys.exit(1 if FALHAS else 0)

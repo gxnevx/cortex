@@ -923,6 +923,12 @@ def process_candidate(c: Candidate, cfg: Config, brain, run_id: str, rep: Report
                 plans = bordas.ajustar(plans, transcript, c, cfg)
             if not plans:
                 raise RuntimeError("nenhum trecho faz sentido sozinho neste video")
+        rep_ = repetidos(plans, run_id)
+        for pid, antes in rep_.items():
+            _log.info("ja cortado antes: %s (igual a '%s')", next(p.title for p in plans if p.id == pid)[:60], antes[:60])
+        plans = [p for p in plans if p.id not in rep_]
+        if not plans:
+            raise RuntimeError("os trechos bons deste video ja tinham sido cortados antes")
         for p in plans:
             db.save_plan(p, run_id)
             rep.dim(f"nota {int(p.score):3d}  |  {fmt_duration(p.start)}-{fmt_duration(p.end)}  |  {p.title}")
@@ -989,6 +995,16 @@ def process_candidate(c: Candidate, cfg: Config, brain, run_id: str, rep: Report
                 db.conn().execute("UPDATE clips SET curador=? WHERE id=?", ("descartado antes de editar: passou, mas havia melhores deste vídeo", p.id))
                 db.set_clip_status(p.id, "rejeitado")
         groups = [(a, b, [p for p in g if p.id in ficam]) for a, b, g in groups]
+        # o comeco e o fim mudaram na frase final: confere de novo se nao virou um corte que ja existe
+        rep_ = repetidos([p for _, _, g in groups for p in g], run_id)
+        for pid, antes in rep_.items():
+            db.conn().execute("UPDATE clips SET curador=? WHERE id=?",
+                              (f"descartado antes de editar: mesmo trecho de um corte anterior ('{antes[:60]}')", pid))
+            db.set_clip_status(pid, "rejeitado")
+            _log.info("ja cortado antes: %s (igual a '%s')", pid, antes[:60])
+        groups = [(a, b, [p for p in g if p.id not in rep_]) for a, b, g in groups]
+        if not any(g for _, _, g in groups):
+            raise RuntimeError("os trechos bons deste video ja tinham sido cortados antes")
 
         for (gs, _ge, gplans), f in zip(groups, files):
             for p in sorted(gplans, key=lambda p: p.start):
@@ -1489,6 +1505,29 @@ def publish_clips(cfg: Config, clips: list[RenderedClip], dry_run: bool, rep: Re
         else:
             rep.error(f"{r.platform}: {r.error}")
     return results, actions
+
+
+def repetidos(plans: list[ClipPlan], run_id: str) -> dict[str, str]:
+    """{id do corte: titulo do corte de outra rodada que ja cobre a maior parte do mesmo trecho do mesmo video}.
+
+    Em 08/12 a via rapida cortou de novo o trecho 921-961 s do Podpah que a rodada anterior tinha acabado de cortar,
+    e o YouTube recebeu o mesmo corte dois dias seguidos. Serie vale como um: uma parte repetida tira a serie toda."""
+    fora: dict[str, str] = {}
+    for p in plans:
+        rs = db.conn().execute(
+            "SELECT title, start, end FROM clips WHERE video_id=? AND id<>? AND COALESCE(run_id, '')<>? "
+            "AND status NOT IN ('rejeitado', 'falhou', 'expirado')", (p.source_id, p.id, run_id)).fetchall()
+        for r in rs:
+            a, b = float(r["start"] or 0), float(r["end"] or 0)
+            junto = min(p.end, b) - max(p.start, a)
+            if junto > 0 and junto >= 0.5 * min(p.end - p.start, b - a):
+                fora[p.id] = str(r["title"] or "")
+                break
+    series = {p.series for p in plans if p.id in fora and p.series}
+    for p in plans:
+        if p.series and p.series in series and p.id not in fora:
+            fora[p.id] = "outra parte da serie repetia um corte anterior"
+    return fora
 
 
 def publish_order(clips: list[RenderedClip], cfg: Config | None = None) -> list[RenderedClip]:

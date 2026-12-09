@@ -254,6 +254,12 @@ def queue(cfg: Config) -> list:
     return publish_order(clips, cfg)
 
 
+def ja_cortado(video_id: str) -> bool:
+    """O video ja passou por uma rodada (cortado, sem corte bom ou ignorado)."""
+    r = db.conn().execute("SELECT status FROM videos WHERE id=?", (video_id,)).fetchone()
+    return bool(r) and r[0] in ("processado", "falhou", "ignorado")
+
+
 def pendentes(cfg: Config, qlist: list | None = None) -> list:
     """O que conta para o produtor: os cortes que esperam a rede liberada (YouTube/TikTok fora de pausa) com MENOS
     corte esperando. Sem rede do conjunto liberada: so os que nao sairam em lugar nenhum.
@@ -420,6 +426,11 @@ class Autopilot:
         with self.fast_lock:
             self.fast_lane.sort(key=lambda c: -(c.score or 0))      # so o mais forte; o resto esfria
             achados, self.fast_lane = self.fast_lane, []
+        # upload que uma rodada ja cortou enquanto esperava aqui: nao gasta o Claude com ele de novo
+        # (live/VOD tem janela propria e pode ter lance novo)
+        achados = [c for c in achados if (c.extra or {}).get("janela") or not ja_cortado(c.id)]
+        if not achados:
+            return False
         self._fast_day[2] += 1
         try:
             batch = escolha.rapida(achados, cfg)[:1]
