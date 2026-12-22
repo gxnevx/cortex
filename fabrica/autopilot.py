@@ -429,6 +429,10 @@ class Autopilot:
         # upload que uma rodada ja cortou enquanto esperava aqui: nao gasta o Claude com ele de novo
         # (live/VOD tem janela propria e pode ter lance novo)
         achados = [c for c in achados if (c.extra or {}).get("janela") or not ja_cortado(c.id)]
+        from . import descanso_yt
+
+        if descanso_yt.ativo():
+            achados = [c for c in achados if c.platform != "youtube"]
         if not achados:
             return False
         self._fast_day[2] += 1

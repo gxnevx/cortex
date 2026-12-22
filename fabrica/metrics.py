@@ -668,7 +668,9 @@ def collect(cfg: Any, max_items: int = 30) -> dict:
                 res["mensagens"].append(f"{len(items) - i} leitura(s) ficaram para a próxima rodada (limite de "
                                         f"{'tempo' if _now() - t0 > budget else 'itens'}).")
                 break
-            if float(blocked_until.get(plat) or 0) > _now():
+            from . import descanso_yt
+
+            if float(blocked_until.get(plat) or 0) > _now() or (plat == "youtube" and descanso_yt.ativo()):
                 res["pulados"] += 1
                 continue
             if done_calls:
@@ -686,6 +688,8 @@ def collect(cfg: Any, max_items: int = 30) -> dict:
                 _register_failure(post, cfg, e.status, str(e))
                 if e.status == "bloqueado":
                     res["bloqueados"] += 1
+                    if plat == "youtube":
+                        descanso_yt.marcar(str(e))
                     hours = float(_cfg(cfg, "metricas.pausa_bloqueio_h", 6))
                     blocked_until[plat] = _now() + hours * 3600
                     res["mensagens"].append(f"Leitura do {NOMES.get(plat, plat)} bloqueada pela rede ({e}); "

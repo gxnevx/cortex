@@ -138,6 +138,10 @@ def search_today(query: str, max_shorts: int = 12) -> list[dict]:
 
 def check(c, cfg) -> dict | None:
     """Mede a saturacao do assunto do candidato. Devolve o dict de extra["saturacao"] (ou None se falhar)."""
+    from .. import descanso_yt
+
+    if descanso_yt.ativo():       # a busca tambem e pedido ao YouTube
+        return None
     t0 = time.time()
     q, kws = build_query(c)
     if len(q) < 4:

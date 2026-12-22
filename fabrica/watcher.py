@@ -226,6 +226,10 @@ def _parse_rss(text: str) -> tuple[str, list[dict]]:
 
 
 def _youtube(chans: list[tuple[str, bool, str | None]], state: dict, cfg, deadline: float, now: float) -> list[dict]:
+    from . import descanso_yt
+
+    if descanso_yt.ativo():      # nao da para baixar mesmo: nem le os canais
+        return []
     from .discovery import historico, net
 
     vph_min = float(_vr(cfg, "yt_vph_min", 5000))

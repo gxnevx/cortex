@@ -346,6 +346,10 @@ def find_candidates(cfg, trends: list[Trend] | None = None, keywords: list[str] 
 
     def skip_cat(c: Candidate, r: _Raw) -> str | None:
         ex_ = c.extra or {}
+        from .. import descanso_yt
+
+        if c.platform == "youtube" and descanso_yt.ativo():
+            return "YouTube em descanso (pediu confirmacao de robo)"
         hb = filtros.hard_block(c.title, c.channel, c.channel_url)
         if hb:
             return hb
@@ -592,7 +596,7 @@ def find_candidates(cfg, trends: list[Trend] | None = None, keywords: list[str] 
         try:
             download.enrich_candidate(c, cfg, deep=False)
             return cr, True
-        except NeedsUserAction as e:
+        except (NeedsUserAction, download.BotCheckError) as e:      # bloqueio: para de pedir na hora
             if not bot_warned[0]:
                 bot_warned[0] = True
                 _log.warning("%s", e)

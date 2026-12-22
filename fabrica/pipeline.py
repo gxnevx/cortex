@@ -1080,7 +1080,7 @@ def process_candidate(c: Candidate, cfg: Config, brain, run_id: str, rep: Report
     except storage.DiskFullError:
         raise
     except Exception as e:
-        passageiro = isinstance(e, memoria.LowMemory)
+        passageiro = isinstance(e, (memoria.LowMemory, download.BotCheckError))   # bloqueio do YouTube nao e culpa do video
         desistir = not passageiro and db.bump_attempt(c.id) >= db.MAX_VIDEO_ATTEMPTS
         db.upsert_video(c, "ignorado" if desistir else "falhou", run_id, error=str(e)[:500])
         raise
@@ -1264,6 +1264,10 @@ def run(cfg: Config, opts: RunOptions, rep: Reporter | None = None) -> dict:
                 if opts.trigger != "manual" and brain.name == "claude" and not _cota(cfg):
                     rep.info("Cota do Claude desta parte do dia acabou: guardo o resto para mais tarde.")
                     break
+                from . import descanso_yt
+
+                if c.platform == "youtube" and descanso_yt.ativo():
+                    continue        # YouTube em descanso: nem pede (o video fica para depois, sem contar tentativa)
                 cinfo = {"id": c.id, "title": c.title, "channel": c.channel, "platform": c.platform, "url": c.url,
                          "views": c.views, "duration": c.duration, "score": c.score, "reasons": c.reasons,
                          "topic": c.topic, "status": "processando", "error": None}

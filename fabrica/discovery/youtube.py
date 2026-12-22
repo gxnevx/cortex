@@ -313,6 +313,10 @@ def channel_tab(handle_or_url: str, tab: str = "videos", max_results: int = 30) 
 
 def _ytdlp_flat(url: str, n: int) -> list[dict]:
     """Reserva: yt-dlp flat (sem data de publicacao)."""
+    from .. import descanso_yt
+
+    if descanso_yt.ativo():
+        return []
     try:
         import yt_dlp
 

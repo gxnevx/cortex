@@ -180,6 +180,10 @@ def summary(s: dict) -> Text:
         line(rot, txt, {"ótima": ui.C_OK, "boa": ui.C_OK, "regular": ui.C_YEL, "fraca": ui.C_RED}.get(nivel, ui.C_DIM))
     if s.get("auditor"):
         line("Auditor", s["auditor"], ui.C_CYAN)
+    from . import descanso_yt
+
+    if descanso_yt.ativo():
+        line("Baixar do YT", descanso_yt.texto(), ui.C_YEL)
     for rede, txt in (s.get("viral") or {}).items():
         line("Viral " + NOMES.get(rede, rede), txt, ui.C_DIM)
     if s["ultimo_post"]:

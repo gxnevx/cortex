@@ -10,8 +10,8 @@
 
 Notas:
 - JS do YouTube resolvido com Node (yt-dlp-ejs instalado no .venv; deno nao e necessario).
-- Se o YouTube pedir "Sign in to confirm you're not a bot", levantamos BotCheckError (subclasse de
-  NeedsUserAction) com instrucao em pt-BR para rodar `cortex login youtube`.
+- Se o YouTube pedir "Sign in to confirm you're not a bot", levantamos BotCheckError e o YouTube entra em
+  descanso (fabrica/descanso_yt.py): o CORTEX para de pedir coisas a ele por algumas horas.
 - Trechos (download_sections) sao cortados pelo ffmpeg direto das URLs da plataforma com seek preciso
   (re-encode H.264/AAC), entao o arquivo i comeca exatamente em sections[i][0]. Para HLS (Twitch) montamos
   uma playlist local so com os segmentos do trecho (funciona ate em VOD de live em andamento).
@@ -37,17 +37,17 @@ _log = log.get(__name__)
 PT_LANGS = ("pt-orig", "pt-BR", "pt", "pt-PT")
 
 
-class BotCheckError(NeedsUserAction):
-    """O YouTube bloqueou o acesso anonimo (anti-robo)."""
-
-
 class DownloadFailed(RuntimeError):
     pass
 
 
-BOT_MSG = ("O YouTube pediu para confirmar que voce nao e um robo e bloqueou o download. "
-           "Rode `cortex login youtube`, entre na sua conta no navegador que abrir e tente de novo "
-           "(os cookies do navegador logado sao exportados para o yt-dlp).")
+class BotCheckError(DownloadFailed):
+    """O YouTube bloqueou os pedidos deste PC (anti-robo). Nao e coisa do dono: o CORTEX descansa do YouTube."""
+
+
+BOT_MSG = ("O YouTube bloqueou os downloads deste PC por excesso de pedidos (confirmacao de robo). "
+           "O CORTEX descansa do YouTube por algumas horas e corta de Twitch e Kick enquanto isso; "
+           "postar continua normal.")
 AGE_MSG = ("Este video tem restricao de idade e so baixa com login. Rode `cortex login youtube` "
            "para exportar os cookies da sua conta e tente de novo.")
 
@@ -157,6 +157,9 @@ def _raise_friendly(e: Exception) -> None:
     msg = str(e)
     low = msg.lower()
     if "not a bot" in low or "sign in to confirm you" in low and "age" not in low:
+        from . import descanso_yt
+
+        descanso_yt.marcar(msg)
         raise BotCheckError(BOT_MSG) from e
     if "confirm your age" in low or "age-restricted" in low or "inappropriate for some users" in low:
         raise NeedsUserAction(AGE_MSG) from e
@@ -714,7 +717,7 @@ def download_sections(c: Candidate, sections: list[tuple[float, float]], cfg, de
                           out.name)
                 last_err = None
                 break
-            except NeedsUserAction:
+            except (NeedsUserAction, BotCheckError):      # bloqueio: tentar de novo so piora
                 raise
             except Exception as ex:  # noqa: BLE001
                 last_err = ex

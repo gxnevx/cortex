@@ -219,6 +219,9 @@ Visibilidade, fechar o diálogo e apagar o rascunho de teste. A interface das du
 - **Mudanças de interface**: o Studio e o TikTok mudam o HTML com frequência; cada falha salva um print e o seletor que
   falhou vai para o log. Atualize as listas `SEL` em `youtube.py` e `tiktok.py`.
 - **cookies.txt** contém a sessão da conta: não compartilhe. O yt-dlp avisa que usar conta logada para baixar em massa
-  pode marcar a conta; use o cookies.txt só quando o YouTube pedir "confirme que não é um robô".
+  pode marcar a conta, por isso o CORTEX baixa sem login (`download.usar_cookies: false`).
+- **"Confirme que não é um robô"** ao baixar do YouTube: é excesso de pedidos deste PC, não login. O CORTEX descansa do
+  YouTube (6 h, depois 12 h e 24 h se bloquear de novo logo que voltar), corta de Twitch e Kick nesse tempo e segue
+  postando normalmente (`fabrica/descanso_yt.py`). Não precisa fazer nada.
 - Enquanto um lote roda, a porta de depuração local (127.0.0.1, número aleatório) dá controle do navegador a programas
   do próprio PC. Ela fecha junto com o navegador no fim do lote.
